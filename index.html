@@ -13,6 +13,7 @@
   #hud { position: fixed; left: 12px; top: max(12px, env(safe-area-inset-top)); z-index: 3;
     font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; color: #ff6b6b; pointer-events: none; }
   #bar { width: 130px; height: 4px; background: #2a0a0a; margin-top: 6px; }
+  #dbg { margin-top: 6px; font-size: 11px; color: #a55; max-width: 90vw; }
   #bar i { display: block; height: 100%; width: 0; background: #ff2a2a; }
 
   #cam { position: fixed; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); width: 112px;
@@ -35,7 +36,7 @@
 <body>
 <canvas id="view"></canvas>
 
-<div id="hud"><span id="status">chờ bắt đầu</span><div id="bar"><i id="barfill"></i></div></div>
+<div id="hud"><span id="status">chờ bắt đầu</span><div id="bar"><i id="barfill"></i></div><div id="dbg"></div></div>
 
 <div id="cam"><video id="video" playsinline muted></video><canvas id="ov"></canvas></div>
 
@@ -247,12 +248,15 @@ async function loadLandmarker() {
     baseOptions: { modelAssetPath: handModel, delegate }, runningMode: "VIDEO", numHands: 1
   });
   const makeFace = (delegate) => vision.FaceDetector.createFromOptions(fileset, {
-    baseOptions: { modelAssetPath: faceModel, delegate }, runningMode: "VIDEO", minDetectionConfidence: 0.5
+    baseOptions: { modelAssetPath: faceModel, delegate }, runningMode: "VIDEO", minDetectionConfidence: 0.3
   });
   try { landmarker = await makeHand("GPU"); } catch (e) { landmarker = await makeHand("CPU"); }
+  let faceErr = "";
   try {
-    try { faceDet = await makeFace("GPU"); } catch (e) { faceDet = await makeFace("CPU"); }
-  } catch (e) { faceDet = null; } // không tải được mô hình mặt thì vẫn dùng tay
+    // mô hình mặt chạy CPU để không tranh GPU với mô hình tay
+    faceDet = await makeFace("CPU");
+  } catch (e) { faceDet = null; faceErr = (e && e.message) ? e.message : String(e); }
+  $("dbg").textContent = "v3 · tay ✓ · mặt " + (faceDet ? "✓" : "✗ " + faceErr);
 }
 
 function detect() {
@@ -292,13 +296,16 @@ function detect() {
 }
 
 /* ---------- vòng lặp chính ---------- */
-let last = performance.now(), pointerDown = false;
+let last = performance.now(), pointerDown = false, lastErr = "";
 const statusEl = $("status"), barfill = $("barfill");
 
 function tick(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (S.active) {
-    try { detect(); } catch (e) { /* bỏ qua khung hình lỗi */ }
+    try { detect(); } catch (e) {
+      const m = (e && e.message) ? e.message : String(e);
+      if (m !== lastErr) { lastErr = m; $("dbg").textContent += " · lỗi: " + m.slice(0, 80); }
+    }
     if (pointerDown) S.lastSeen = now;
 
     const sinceSeen = now - S.lastSeen;
